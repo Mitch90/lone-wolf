@@ -20,7 +20,9 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .big { display: block; text-align: center; font-size: 2rem; font-weight: bold; }
   .fight { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 10px; }
-  label small { display: block; }
+  label small, .fight small { display: block; }
+  .signed { display: flex; gap: 4px; align-items: center; }
+  .signed button { padding: 2px 6px; }
   .dead { background: #c98b7e; }
   .actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
@@ -34,6 +36,7 @@
     <section>
       <h2>Discipline Kai</h2>
       <div id="discipline"></div>
+      <button data-add="discipline">+ Disciplina</button>
     </section>
 
     <section>
@@ -64,7 +67,7 @@
     <section>
       <h2>Borsa</h2>
       <label>Corone (0-50)
-        <input type="number" data-k="borsa" min="0" max="50" step="1">
+        <input type="number" inputmode="numeric" data-k="borsa" min="0" max="50" step="1">
       </label>
     </section>
   </div>
@@ -73,14 +76,14 @@
     <div class="two">
       <section>
         <h2>Combattività</h2>
-        <label><small>Base</small><input type="number" data-k="combBase" min="0"></label>
+        <label><small>Base</small><input type="number" inputmode="numeric" data-k="combBase" min="0"></label>
         <small>Totale</small>
         <output class="big" id="combTot">—</output>
       </section>
       <section id="boxRes">
         <h2>Resistenza</h2>
-        <label><small>Massima</small><input type="number" data-k="resMax" min="0"></label>
-        <label><small>Attuale</small><input type="number" data-k="resAtt" min="0"></label>
+        <label><small>Massima</small><input type="number" inputmode="numeric" data-k="resMax" min="0"></label>
+        <label><small>Attuale</small><input type="number" inputmode="numeric" data-k="resAtt" min="0"></label>
         <strong id="morto" hidden>Sei morto.</strong>
       </section>
     </div>
@@ -137,6 +140,7 @@ function save() {
 function input(value, label, onInput, type = 'text') {
   const el = document.createElement('input');
   el.type = type;
+  if (type === 'number') el.inputMode = 'numeric';
   el.value = value;
   el.placeholder = label;
   el.setAttribute('aria-label', label);
@@ -156,7 +160,39 @@ function removeButton(list, index) {
   return b;
 }
 
+// Pulsante ±: il tastierino numerico non ha il segno meno
+function signButton(field, onToggle) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = '±';
+  b.setAttribute('aria-label', 'Cambia segno');
+  b.addEventListener('click', () => {
+    if (field.value === '') return;
+    field.value = -Number(field.value);
+    onToggle(field.value);
+    save();
+  });
+  return b;
+}
+
+function renderDiscipline() {
+  $('#discipline').replaceChildren(...state.discipline.map((d, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(
+      String(i + 1),
+      input(d.nome, 'Disciplina', v => d.nome = v),
+      input(d.note, 'Note', v => d.note = v)
+    );
+    // Solo dalla sesta in poi si possono rimuovere
+    if (i >= 5) row.append(removeButton('discipline', i));
+    return row;
+  }));
+}
+
 function renderLists() {
+  renderDiscipline();
+
   for (const name of ['oggetti', 'pasti', 'speciali']) {
     $('#' + name).replaceChildren(...state[name].map((value, i) => {
       const row = document.createElement('div');
@@ -177,13 +213,20 @@ function renderLists() {
       ['rapporto', 'Rapporto'],
       ['nemico', 'Res. Nemico']
     ].map(([key, text]) => {
-      const label = document.createElement('label');
+      const box = document.createElement('div');
       const small = document.createElement('small');
       small.textContent = text;
       const field = input(fight[key], text, v => fight[key] = v, 'number');
       field.placeholder = '';
-      label.append(small, field);
-      return label;
+      if (key === 'rapporto') {
+        const wrap = document.createElement('div');
+        wrap.className = 'signed';
+        wrap.append(signButton(field, v => fight[key] = v), field);
+        box.append(small, wrap);
+      } else {
+        box.append(small, field);
+      }
+      return box;
     });
     row.append(...fields, removeButton('diario', i));
     return row;
@@ -206,17 +249,6 @@ function updateComputed() {
 }
 
 function renderAll() {
-  $('#discipline').replaceChildren(...state.discipline.map((d, i) => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.append(
-      String(i + 1),
-      input(d.nome, 'Disciplina', v => d.nome = v),
-      input(d.note, 'Note', v => d.note = v)
-    );
-    return row;
-  }));
-
   document.querySelectorAll('[data-k]').forEach(el => {
     if (el.type === 'checkbox') el.checked = state[el.dataset.k];
     else el.value = state[el.dataset.k];
@@ -267,7 +299,10 @@ document.querySelectorAll('[data-add]').forEach(b => {
     const list = b.dataset.add;
     const inZaino = list === 'oggetti' || list === 'pasti';
     if (inZaino && state.oggetti.length + state.pasti.length >= 8) return;
-    state[list].push(list === 'diario' ? { lupo: '', rapporto: '', nemico: '' } : '');
+    let item = '';
+    if (list === 'diario') item = { lupo: '', rapporto: '', nemico: '' };
+    if (list === 'discipline') item = { nome: '', note: '' };
+    state[list].push(item);
     save();
     renderLists();
   });
