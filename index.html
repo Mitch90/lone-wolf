@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lupo Solitario - Registro di Guerra</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #4a3525; color: #222; font-family: Palatino, "Book Antiqua", serif; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 1100px; margin: auto; }
+  .page { background: #e9e1cf; padding: 20px; border: 6px double #333; min-width: 0; }
+  h1, h2 { text-align: center; margin: 0 0 12px; text-transform: uppercase; }
+  h2 { font-size: 1.15rem; }
+  section { border: 2px solid #333; padding: 10px; margin-bottom: 14px; }
+  input, button { font: inherit; }
+  input:not([type=checkbox]) { width: 100%; min-width: 0; background: transparent; border: 0; border-bottom: 1px solid #555; padding: 4px; }
+  button { cursor: pointer; background: #d8ccb0; border: 1px solid #333; padding: 4px 10px; }
+  button:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .big { display: block; text-align: center; font-size: 2rem; font-weight: bold; }
+  .fight { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 10px; }
+  label small { display: block; }
+  .dead { background: #c98b7e; }
+  .actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="page">
+    <h1>Registro di Guerra</h1>
+
+    <section>
+      <h2>Discipline Kai</h2>
+      <div id="discipline"></div>
+    </section>
+
+    <section>
+      <h2>Armamento (max 2)</h2>
+      <div class="row">1 <input data-k="arma1" aria-label="Arma 1"></div>
+      <div class="row">2 <input data-k="arma2" aria-label="Arma 2"></div>
+      <label class="row"><input type="checkbox" data-k="maestro"> Maestro di Scherma (+2 Comb.)</label>
+      <label class="row"><input type="checkbox" data-k="disarmato"> Senza armi (-4 Comb.)</label>
+    </section>
+
+    <section>
+      <h2>Zaino (<span id="conta">0</span>/8)</h2>
+      <h3>Oggetti</h3>
+      <div id="oggetti"></div>
+      <button data-add="oggetti">+ Oggetto</button>
+      <h3>Pasti</h3>
+      <div id="pasti"></div>
+      <button data-add="pasti">+ Pasto</button>
+      <p><small>-3 Res. se devi mangiare e non hai un Pasto.</small></p>
+    </section>
+
+    <section>
+      <h2>Oggetti speciali</h2>
+      <div id="speciali"></div>
+      <button data-add="speciali">+ Oggetto speciale</button>
+    </section>
+
+    <section>
+      <h2>Borsa</h2>
+      <label>Corone (0-50)
+        <input type="number" data-k="borsa" min="0" max="50" step="1">
+      </label>
+    </section>
+  </div>
+
+  <div class="page">
+    <div class="two">
+      <section>
+        <h2>Combattività</h2>
+        <label><small>Base</small><input type="number" data-k="combBase" min="0"></label>
+        <small>Totale</small>
+        <output class="big" id="combTot">—</output>
+      </section>
+      <section id="boxRes">
+        <h2>Resistenza</h2>
+        <label><small>Massima</small><input type="number" data-k="resMax" min="0"></label>
+        <label><small>Attuale</small><input type="number" data-k="resAtt" min="0"></label>
+        <strong id="morto" hidden>Sei morto.</strong>
+      </section>
+    </div>
+
+    <section>
+      <h2>Numero del destino</h2>
+      <output class="big" id="destino">—</output>
+      <div style="text-align:center"><button id="estrai">Estrai</button></div>
+    </section>
+
+    <section>
+      <h2>Diario di combattimento</h2>
+      <div id="diario"></div>
+      <button data-add="diario">+ Combattimento</button>
+    </section>
+  </div>
+
+  <div class="actions">
+    <button id="resetParziale">Svuota zaino, oggetti speciali e diario</button>
+    <button id="resetTutto">Resetta tutto</button>
+  </div>
+</main>
+
+<script>
+const KEY = 'lupoSolitarioRegistro';
+const $ = s => document.querySelector(s);
+
+// Le 100 cifre della Tabella del Destino
+const TABELLA =
+  '1393275025' + '5625138435' + '7678143145' + '4087308725' + '7400962081' +
+  '1679690339' + '8928134971' + '6307505466' + '7214296426' + '0964828583';
+
+const defaults = () => ({
+  discipline: Array.from({ length: 5 }, () => ({ nome: '', note: '' })),
+  arma1: '', arma2: '', maestro: false, disarmato: false,
+  oggetti: [], pasti: [], speciali: [], diario: [],
+  borsa: '', combBase: '', resMax: '', resAtt: '', destino: ''
+});
+
+let state = load();
+
+function load() {
+  try {
+    return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY)) };
+  } catch {
+    return defaults();
+  }
+}
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+}
+
+function input(value, label, onInput, type = 'text') {
+  const el = document.createElement('input');
+  el.type = type;
+  el.value = value;
+  el.placeholder = label;
+  el.setAttribute('aria-label', label);
+  el.addEventListener('input', () => { onInput(el.value); save(); });
+  return el;
+}
+
+function removeButton(list, index) {
+  const b = document.createElement('button');
+  b.textContent = '✕';
+  b.setAttribute('aria-label', 'Rimuovi');
+  b.addEventListener('click', () => {
+    state[list].splice(index, 1);
+    save();
+    renderLists();
+  });
+  return b;
+}
+
+function renderLists() {
+  for (const name of ['oggetti', 'pasti', 'speciali']) {
+    $('#' + name).replaceChildren(...state[name].map((value, i) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.append(
+        input(value, name === 'pasti' ? 'Pasto' : 'Oggetto', v => state[name][i] = v),
+        removeButton(name, i)
+      );
+      return row;
+    }));
+  }
+
+  $('#diario').replaceChildren(...state.diario.map((fight, i) => {
+    const row = document.createElement('div');
+    row.className = 'fight';
+    const fields = [
+      ['lupo', 'Res. Lupo'],
+      ['rapporto', 'Rapporto'],
+      ['nemico', 'Res. Nemico']
+    ].map(([key, text]) => {
+      const label = document.createElement('label');
+      const small = document.createElement('small');
+      small.textContent = text;
+      const field = input(fight[key], text, v => fight[key] = v, 'number');
+      field.placeholder = '';
+      label.append(small, field);
+      return label;
+    });
+    row.append(...fields, removeButton('diario', i));
+    return row;
+  }));
+
+  const total = state.oggetti.length + state.pasti.length;
+  $('#conta').textContent = total;
+  $('[data-add=oggetti]').disabled = total >= 8;
+  $('[data-add=pasti]').disabled = total >= 8;
+}
+
+function updateComputed() {
+  const bonus = (state.maestro ? 2 : 0) - (state.disarmato ? 4 : 0);
+  $('#combTot').textContent =
+    state.combBase === '' ? '—' : Number(state.combBase) + bonus;
+
+  const dead = state.resAtt !== '' && Number(state.resAtt) <= 0;
+  $('#morto').hidden = !dead;
+  $('#boxRes').classList.toggle('dead', dead);
+}
+
+function renderAll() {
+  $('#discipline').replaceChildren(...state.discipline.map((d, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(
+      String(i + 1),
+      input(d.nome, 'Disciplina', v => d.nome = v),
+      input(d.note, 'Note', v => d.note = v)
+    );
+    return row;
+  }));
+
+  document.querySelectorAll('[data-k]').forEach(el => {
+    if (el.type === 'checkbox') el.checked = state[el.dataset.k];
+    else el.value = state[el.dataset.k];
+  });
+
+  $('#destino').textContent = state.destino === '' ? '—' : state.destino;
+  renderLists();
+  updateComputed();
+}
+
+// Campi fissi: salvataggio a ogni modifica
+document.querySelectorAll('[data-k]').forEach(el => {
+  el.addEventListener('input', () => {
+    const k = el.dataset.k;
+    state[k] = el.type === 'checkbox' ? el.checked : el.value;
+
+    // Maestro e senza armi si escludono a vicenda
+    if (el.checked && (k === 'maestro' || k === 'disarmato')) {
+      const other = k === 'maestro' ? 'disarmato' : 'maestro';
+      state[other] = false;
+      $(`[data-k=${other}]`).checked = false;
+    }
+    save();
+    updateComputed();
+  });
+});
+
+// Limiti numerici, applicati a fine digitazione
+function clamp(key, max = Infinity) {
+  if (state[key] === '') return;
+  state[key] = String(Math.min(max, Math.max(0, Math.trunc(Number(state[key])))));
+  $(`[data-k=${key}]`).value = state[key];
+}
+
+for (const key of ['borsa', 'resMax', 'resAtt', 'combBase']) {
+  $(`[data-k=${key}]`).addEventListener('change', () => {
+    clamp('borsa', 50);
+    clamp('combBase');
+    clamp('resMax');
+    clamp('resAtt', state.resMax === '' ? Infinity : Number(state.resMax));
+    save();
+    updateComputed();
+  });
+}
+
+document.querySelectorAll('[data-add]').forEach(b => {
+  b.addEventListener('click', () => {
+    const list = b.dataset.add;
+    const inZaino = list === 'oggetti' || list === 'pasti';
+    if (inZaino && state.oggetti.length + state.pasti.length >= 8) return;
+    state[list].push(list === 'diario' ? { lupo: '', rapporto: '', nemico: '' } : '');
+    save();
+    renderLists();
+  });
+});
+
+$('#estrai').addEventListener('click', () => {
+  const r = new Uint32Array(1);
+  do crypto.getRandomValues(r); while (r[0] >= 4294967200);
+  state.destino = TABELLA[r[0] % 100];
+  $('#destino').textContent = state.destino;
+  save();
+});
+
+$('#resetParziale').addEventListener('click', () => {
+  if (!confirm('Svuotare zaino, oggetti speciali e diario?')) return;
+  Object.assign(state, { oggetti: [], pasti: [], speciali: [], diario: [] });
+  save();
+  renderLists();
+});
+
+$('#resetTutto').addEventListener('click', () => {
+  if (!confirm('Cancellare tutto il registro?')) return;
+  localStorage.removeItem(KEY);
+  state = defaults();
+  renderAll();
+});
+
+renderAll();
+</script>
+</body>
+</html>
